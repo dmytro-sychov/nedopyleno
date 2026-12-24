@@ -18,7 +18,7 @@ import {
 import { loadSettings, saveSettings } from '../lib/settings';
 import { groupRemnantsByProduct } from '../lib/excelParser';
 import { EnrichmentQueue, type BulkEnrichmentState } from '../lib/enrichmentQueue';
-import { computeSavingsPercent } from '../lib/pricing';
+import { computeSavingsPercent, convertSitePriceToExcelUnit } from '../lib/pricing';
 import type { ParseWorkerResponse } from '../workers/excelParser.worker';
 import { Header } from './components/Header';
 import { SheetTabs } from './components/SheetTabs';
@@ -319,9 +319,21 @@ export function App() {
           case 'unit_price_desc':
             return numCmp(a.minUnitPrice, b.minUnitPrice, false);
           case 'site_price_asc':
-            return numCmp(enrichedMap[a.productCode]?.price, enrichedMap[b.productCode]?.price, true);
+            return numCmp(
+              convertSitePriceToExcelUnit(a, enrichedMap[a.productCode])?.unitPrice ??
+                enrichedMap[a.productCode]?.price,
+              convertSitePriceToExcelUnit(b, enrichedMap[b.productCode])?.unitPrice ??
+                enrichedMap[b.productCode]?.price,
+              true,
+            );
           case 'site_price_desc':
-            return numCmp(enrichedMap[a.productCode]?.price, enrichedMap[b.productCode]?.price, false);
+            return numCmp(
+              convertSitePriceToExcelUnit(a, enrichedMap[a.productCode])?.unitPrice ??
+                enrichedMap[a.productCode]?.price,
+              convertSitePriceToExcelUnit(b, enrichedMap[b.productCode])?.unitPrice ??
+                enrichedMap[b.productCode]?.price,
+              false,
+            );
           case 'savings_desc':
             return numCmp(
               computeSavingsPercent(a, enrichedMap[a.productCode]),

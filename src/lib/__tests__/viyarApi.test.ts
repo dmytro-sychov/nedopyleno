@@ -26,6 +26,11 @@ describe('viyarApi response unwrapping', () => {
               preview_path_old: 'https://viyar.ua/upload/photos/ph38468_RvdXm.jpg',
               availability_status_type: 'in_stock',
               brand: 'Aluprofil',
+              attributes: [
+                { characteristic_name: 'Довжина, мм', characteristic_value: '2800' },
+                { characteristic_name: 'Ширина, мм', characteristic_value: '2070' },
+                { characteristic_name: 'Площа м кв', characteristic_value: '5.796' },
+              ],
             },
           },
         ],
@@ -41,6 +46,9 @@ describe('viyarApi response unwrapping', () => {
 
     expect(result).not.toBeNull();
     expect(result?.matchStatus).toBe('exact');
+    expect(result?.fullLengthMm).toBe(2800);
+    expect(result?.fullWidthMm).toBe(2070);
+    expect(result?.fullAreaSqm).toBe(5.796);
     expect(result?.title).toBe('Куточок меблевий подвійний S-02 MAXI, білий');
     expect(result?.price).toBe(15.12);
     expect(result?.measure).toBe('шт');

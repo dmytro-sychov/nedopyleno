@@ -8,7 +8,11 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import type { EnrichedProduct, ProductGroup } from '../../types/models';
-import { computeSavingsPercent, formatUah } from '../../lib/pricing';
+import {
+  computeSavingsPercent,
+  convertSitePriceToExcelUnit,
+  formatUah,
+} from '../../lib/pricing';
 
 interface ProductCardProps {
   group: ProductGroup;
@@ -34,6 +38,7 @@ export function ProductCard({
   const safeIdx = images.length > 0 ? imgIdx % images.length : 0;
   const activeImg = images[safeIdx] ?? null;
 
+  const convertedSite = convertSitePriceToExcelUnit(group, enriched);
   const savingsPct = computeSavingsPercent(group, enriched);
   const targetUrl =
     enriched?.productUrl ??
@@ -105,7 +110,20 @@ export function ProductCard({
 
           <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
             {savingsPct !== null && savingsPct > 0 && (
-              <span className="badge badge-green">-{savingsPct}%</span>
+              <span
+                className="badge badge-green"
+                title={`Дешевше на ${savingsPct}% за ${group.unitLabel} відносно ціни сайту`}
+              >
+                -{savingsPct}%
+              </span>
+            )}
+            {savingsPct !== null && savingsPct < 0 && (
+              <span
+                className="badge badge-amber"
+                title={`Дорожче на ${Math.abs(savingsPct)}% за ${group.unitLabel} відносно ціни сайту`}
+              >
+                +{Math.abs(savingsPct)}%
+              </span>
             )}
             {enriched?.matchStatus === 'fuzzy' && (
               <span className="badge badge-amber">Неточний збіг</span>
@@ -165,7 +183,17 @@ export function ProductCard({
           <div>
             <div className="price-label">Ціна на сайті</div>
             <div className="price-value">
-              {enriched?.price !== null && enriched?.price !== undefined ? (
+              {convertedSite ? (
+                <>
+                  {formatUah(convertedSite.unitPrice)} / {convertedSite.unitLabel}
+                  {convertedSite.wasConverted && (
+                    <div className="price-label">
+                      {formatUah(convertedSite.originalPrice)}
+                      {convertedSite.originalMeasure ? ` / ${convertedSite.originalMeasure}` : ''}
+                    </div>
+                  )}
+                </>
+              ) : enriched?.price !== null && enriched?.price !== undefined ? (
                 <>
                   {formatUah(enriched.price)}
                   {enriched.measure ? ` / ${enriched.measure}` : ''}

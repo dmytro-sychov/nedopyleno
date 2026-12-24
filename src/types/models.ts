@@ -63,6 +63,9 @@ export interface EnrichedProduct {
   measure: string | null;
   availability: string | null;
   brand: string | null;
+  fullLengthMm?: number | null;
+  fullWidthMm?: number | null;
+  fullAreaSqm?: number | null;
   matchStatus: MatchStatus;
   errorMessage?: string;
   fetchedAt: number;

@@ -296,6 +296,73 @@ function isExactCodeMatch(item: Record<string, unknown>, cleanCode: string): boo
   return false;
 }
 
+function parsePositiveDimension(val: unknown): number | null {
+  if (typeof val === 'number' && Number.isFinite(val) && val > 0) return val;
+  if (typeof val === 'string') {
+    const cleaned = val.replace(/[\s\u00A0]/g, '').replace(',', '.');
+    const match = cleaned.match(/(\d+(?:\.\d+)?)/);
+    if (match) {
+      const n = Number.parseFloat(match[1]);
+      if (Number.isFinite(n) && n > 0) return n;
+    }
+  }
+  return null;
+}
+
+function parseDimensionsFromTextOrSlug(text: string): { lengthMm: number; widthMm: number } | null {
+  const match = text.match(/(\d{3,4})\s*(?:[xх×*]|kh)\s*(\d{3,4})/i);
+  if (!match) return null;
+  const lengthMm = Number.parseInt(match[1], 10);
+  const widthMm = Number.parseInt(match[2], 10);
+  if (lengthMm >= 500 && widthMm >= 200) {
+    return { lengthMm, widthMm };
+  }
+  return null;
+}
+
+function extractFullDimensions(item: Record<string, unknown>): {
+  fullLengthMm: number | null;
+  fullWidthMm: number | null;
+  fullAreaSqm: number | null;
+} {
+  let fullLengthMm: number | null = null;
+  let fullWidthMm: number | null = null;
+  let fullAreaSqm: number | null = null;
+
+  if (Array.isArray(item.attributes)) {
+    for (const attr of item.attributes) {
+      if (!attr || typeof attr !== 'object') continue;
+      const rec = attr as Record<string, unknown>;
+      const name = typeof rec.characteristic_name === 'string' ? rec.characteristic_name.toLowerCase() : '';
+      const val = parsePositiveDimension(rec.characteristic_value);
+      if (val === null) continue;
+
+      if (name.includes('довжина')) {
+        fullLengthMm = val;
+      } else if (name.includes('ширина')) {
+        fullWidthMm = val;
+      } else if (name.includes('площа')) {
+        fullAreaSqm = val;
+      }
+    }
+  }
+
+  if (fullLengthMm === null || fullWidthMm === null) {
+    const candidates = [item.product_title, item.title, item.name, item.slug, item.url];
+    for (const c of candidates) {
+      if (typeof c !== 'string') continue;
+      const parsed = parseDimensionsFromTextOrSlug(c);
+      if (parsed) {
+        fullLengthMm = fullLengthMm ?? parsed.lengthMm;
+        fullWidthMm = fullWidthMm ?? parsed.widthMm;
+        break;
+      }
+    }
+  }
+
+  return { fullLengthMm, fullWidthMm, fullAreaSqm };
+}
+
 function mapCatalogItem(
   item: Record<string, unknown>,
   code: string,
@@ -316,6 +383,7 @@ function mapCatalogItem(
 
   const rawCurrency = typeof item.currency === 'string' ? item.currency.trim() : '';
   const currency = !rawCurrency || rawCurrency === 'грн' ? 'UAH' : rawCurrency;
+  const dims = extractFullDimensions(item);
 
   return {
     productCode: code,
@@ -332,6 +400,9 @@ function mapCatalogItem(
       (typeof item.presence === 'string' && item.presence) ||
       null,
     brand: typeof item.brand === 'string' ? item.brand : null,
+    fullLengthMm: dims.fullLengthMm,
+    fullWidthMm: dims.fullWidthMm,
+    fullAreaSqm: dims.fullAreaSqm,
     matchStatus: isExact ? 'exact' : 'fuzzy',
     fetchedAt: Date.now(),
     cityId,
