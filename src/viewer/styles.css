@@ -264,9 +264,9 @@ select:focus-visible {
 }
 
 /* Filter Bar */
-.filter-bar {
-  display: grid;
-  grid-template-columns: minmax(220px, 1.8fr) repeat(5, minmax(135px, 1fr)) auto;
+.filter-panel {
+  display: flex;
+  flex-direction: column;
   gap: 10px;
   background: var(--bg-surface);
   border: 1px solid var(--border);
@@ -274,10 +274,99 @@ select:focus-visible {
   padding: 12px;
 }
 
+.filter-bar {
+  display: grid;
+  grid-template-columns: minmax(220px, 1.8fr) repeat(5, minmax(135px, 1fr)) auto;
+  gap: 10px;
+}
+
 @media (max-width: 1120px) {
   .filter-bar {
     grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
   }
+}
+
+.size-filter-details {
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+
+.size-filter-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 0.875rem;
+  user-select: none;
+}
+
+.size-filter-summary::-webkit-details-marker {
+  display: none;
+}
+
+.size-chevron {
+  color: var(--text-secondary);
+  transition: transform 0.15s ease;
+}
+
+.size-filter-details[open] .size-chevron {
+  transform: rotate(180deg);
+}
+
+.size-filter-row {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 10px;
+  overflow-x: auto;
+  font-size: 0.875rem;
+}
+
+.size-filter-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.size-input {
+  flex: 1 1 0;
+  min-width: 140px;
+  max-width: 220px;
+}
+
+.size-sep {
+  color: var(--text-secondary);
+  flex: none;
+}
+
+.size-mode-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-page);
+  flex: none;
+}
+
+.size-mode-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  font-size: 0.875rem;
+  user-select: none;
+}
+
+.size-mode-option input[type='radio'] {
+  accent-color: var(--accent);
+  margin: 0;
+  cursor: pointer;
 }
 
 .field-wrap {

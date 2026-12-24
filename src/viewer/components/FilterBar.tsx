@@ -1,4 +1,5 @@
-import { RotateCcw, Search } from 'lucide-react';
+import { ChevronDown, RotateCcw, Ruler, Search } from 'lucide-react';
+import type { SizeFilterMode } from '../../lib/sizeFilter';
 
 export type SortOption =
   | 'default'
@@ -20,6 +21,10 @@ export interface FilterState {
   thickness: string;
   enrichment: EnrichmentFilter;
   sort: SortOption;
+  sizeMode: SizeFilterMode;
+  minLength: string;
+  minWidth: string;
+  minArea: string;
 }
 
 interface FilterBarProps {
@@ -43,8 +48,14 @@ export function FilterBar({
     onChange({ ...filters, [key]: value });
   };
 
+  const hasSizeValues = Boolean(
+    filters.minLength.trim() || filters.minWidth.trim() || filters.minArea.trim(),
+  );
+  const modeWord = filters.sizeMode === 'max' ? 'до' : 'від';
+
   return (
-    <section className="filter-bar" aria-label="Пошук та фільтри">
+    <section className="filter-panel" aria-label="Пошук та фільтри">
+      <div className="filter-bar">
       <div className="field-wrap">
         <Search size={16} className="field-icon" />
         <input
@@ -133,6 +144,79 @@ export function FilterBar({
         <RotateCcw size={15} />
         Скинути
       </button>
+      </div>
+
+      <details className="size-filter-details">
+        <summary className="size-filter-summary">
+          <span className="size-filter-label">
+            <Ruler size={15} />
+            Фільтр за розміром
+          </span>
+          {hasSizeValues && (
+            <span className="badge badge-accent">Активний</span>
+          )}
+          <ChevronDown size={15} className="size-chevron" />
+        </summary>
+
+        <div className="size-filter-row" aria-label="Фільтр за потрібним розміром">
+          <div className="size-mode-group" role="radiogroup" aria-label="Режим фільтра розміру">
+            <label className="size-mode-option">
+              <input
+                type="radio"
+                name="size-filter-mode"
+                value="min"
+                checked={filters.sizeMode === 'min'}
+                onChange={() => update('sizeMode', 'min')}
+              />
+              <span>від</span>
+            </label>
+            <label className="size-mode-option">
+              <input
+                type="radio"
+                name="size-filter-mode"
+                value="max"
+                checked={filters.sizeMode === 'max'}
+                onChange={() => update('sizeMode', 'max')}
+              />
+              <span>до</span>
+            </label>
+          </div>
+
+          <input
+            type="text"
+            inputMode="numeric"
+            className="input size-input"
+            placeholder={`Довжина ${modeWord}, мм`}
+            aria-label={`Довжина ${modeWord}, мм`}
+            value={filters.minLength}
+            onChange={(e) => update('minLength', e.target.value)}
+          />
+
+          <span className="size-sep" aria-hidden="true">×</span>
+
+          <input
+            type="text"
+            inputMode="numeric"
+            className="input size-input"
+            placeholder={`Ширина ${modeWord}, мм`}
+            aria-label={`Ширина ${modeWord}, мм`}
+            value={filters.minWidth}
+            onChange={(e) => update('minWidth', e.target.value)}
+          />
+
+          <span className="size-sep" aria-hidden="true">•</span>
+
+          <input
+            type="text"
+            inputMode="decimal"
+            className="input size-input"
+            placeholder={`Площа ${modeWord}, м²`}
+            aria-label={`Площа ${modeWord}, м²`}
+            value={filters.minArea}
+            onChange={(e) => update('minArea', e.target.value)}
+          />
+        </div>
+      </details>
     </section>
   );
 }

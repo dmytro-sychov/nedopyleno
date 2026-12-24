@@ -19,6 +19,7 @@ import { loadSettings, saveSettings } from '../lib/settings';
 import { groupRemnantsByProduct } from '../lib/excelParser';
 import { EnrichmentQueue, type BulkEnrichmentState } from '../lib/enrichmentQueue';
 import { computeSavingsPercent, convertSitePriceToExcelUnit } from '../lib/pricing';
+import { filterGroupBySize, parseSizeFilterInput } from '../lib/sizeFilter';
 import type { ParseWorkerResponse } from '../workers/excelParser.worker';
 import { Header } from './components/Header';
 import { SheetTabs } from './components/SheetTabs';
@@ -38,6 +39,10 @@ const INITIAL_FILTERS: FilterState = {
   thickness: '',
   enrichment: 'all',
   sort: 'default',
+  sizeMode: 'min',
+  minLength: '',
+  minWidth: '',
+  minArea: '',
 };
 
 function parseInWorker(buffer: ArrayBuffer): Promise<{ sheetNames: string[]; rows: WorkbookRecord['rows'] }> {
@@ -275,31 +280,36 @@ export function App() {
   const filteredGroups = useMemo(() => {
     const q = filters.query.trim().toLowerCase();
     const thickNum = filters.thickness ? Number(filters.thickness) : null;
+    const sizeFilter = parseSizeFilterInput(filters);
 
-    const result = tabGroups.filter((g) => {
-      if (filters.section && !g.sections.includes(filters.section)) return false;
-      if (filters.brand && g.brand !== filters.brand) return false;
-      if (thickNum !== null && !g.thicknesses.includes(thickNum)) return false;
+    const result: ProductGroup[] = [];
+    for (const rawGroup of tabGroups) {
+      const g = filterGroupBySize(rawGroup, sizeFilter);
+      if (!g) continue;
+
+      if (filters.section && !g.sections.includes(filters.section)) continue;
+      if (filters.brand && g.brand !== filters.brand) continue;
+      if (thickNum !== null && !g.thicknesses.includes(thickNum)) continue;
 
       const enriched = enrichedMap[g.productCode];
       if (filters.enrichment === 'enriched' && (!enriched || enriched.matchStatus === 'error')) {
-        return false;
+        continue;
       }
-      if (filters.enrichment === 'pending' && enriched) return false;
-      if (filters.enrichment === 'fuzzy' && enriched?.matchStatus !== 'fuzzy') return false;
+      if (filters.enrichment === 'pending' && enriched) continue;
+      if (filters.enrichment === 'fuzzy' && enriched?.matchStatus !== 'fuzzy') continue;
       if (filters.enrichment === 'not_found' && enriched?.matchStatus !== 'not_found') {
-        return false;
+        continue;
       }
 
       if (q) {
         const inCode = g.productCode.toLowerCase().includes(q);
         const inName = g.name.toLowerCase().includes(q);
         const inChars = g.remnants.some((r) => r.characteristicRaw.toLowerCase().includes(q));
-        if (!inCode && !inName && !inChars) return false;
+        if (!inCode && !inName && !inChars) continue;
       }
 
-      return true;
-    });
+      result.push(g);
+    }
 
     const numCmp = (a: number | null | undefined, b: number | null | undefined, asc: boolean) => {
       if (a === null || a === undefined) return 1;
