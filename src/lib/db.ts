@@ -1,7 +1,7 @@
 import type { EnrichedProduct, WorkbookRecord } from '../types/models';
 
 const DB_NAME = 'nedopyleno_db';
-const DB_VERSION = 3;
+const DB_VERSION = 4;
 const STORE_WORKBOOKS = 'workbooks';
 const STORE_PRODUCTS = 'products';
 
@@ -15,8 +15,8 @@ function openDb(): Promise<IDBDatabase> {
       }
       if (!db.objectStoreNames.contains(STORE_PRODUCTS)) {
         db.createObjectStore(STORE_PRODUCTS, { keyPath: 'productCode' });
-      } else if (event.oldVersion > 0 && event.oldVersion < 3) {
-        // Clear cached v1/v2 product records so full dimensions are fetched
+      } else if (event.oldVersion > 0 && event.oldVersion < 4) {
+        // Clear cached product records so options (e.g. Чистий розмір) are fetched
         req.transaction?.objectStore(STORE_PRODUCTS).clear();
       }
     };

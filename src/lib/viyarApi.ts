@@ -363,6 +363,68 @@ function extractFullDimensions(item: Record<string, unknown>): {
   return { fullLengthMm, fullWidthMm, fullAreaSqm };
 }
 
+function extractNetSizeOption(item: Record<string, unknown>): {
+  hasNetSize: boolean;
+  netSizeLabel: string | null;
+  netSizeTooltip: string | null;
+} {
+  if (!Array.isArray(item.options) || item.options.length === 0) {
+    return { hasNetSize: false, netSizeLabel: null, netSizeTooltip: null };
+  }
+
+  const now = Date.now();
+  const candidates: Array<{
+    type: string;
+    title: string;
+    description: string;
+  }> = [];
+
+  for (const rawOpt of item.options) {
+    if (!rawOpt || typeof rawOpt !== 'object') continue;
+    const opt = rawOpt as Record<string, unknown>;
+    const type = typeof opt.type === 'string' ? opt.type.trim() : '';
+    if (typeof opt.expired_at === 'string' && opt.expired_at) {
+      const expMs = Date.parse(opt.expired_at);
+      if (Number.isFinite(expMs) && expMs <= now) continue;
+    }
+
+    const tooltip =
+      opt.tooltip && typeof opt.tooltip === 'object'
+        ? (opt.tooltip as Record<string, unknown>)
+        : null;
+    const title = typeof tooltip?.title === 'string' ? tooltip.title.trim() : '';
+    const description =
+      typeof tooltip?.description === 'string' ? tooltip.description.trim() : '';
+
+    if (
+      type === 'net_size' ||
+      type === 'production_orders' ||
+      /чистий\s+розмір/i.test(title)
+    ) {
+      candidates.push({ type, title, description });
+    }
+  }
+
+  if (candidates.length === 0) {
+    return { hasNetSize: false, netSizeLabel: null, netSizeTooltip: null };
+  }
+
+  const chosen =
+    candidates.find((c) => c.type === 'net_size') ?? candidates[0];
+  const label =
+    chosen.type === 'production_orders'
+      ? 'Чистий розмір (виробн.)'
+      : 'Чистий розмір';
+  const tooltipText =
+    [chosen.title, chosen.description].filter(Boolean).join(' — ') || label;
+
+  return {
+    hasNetSize: true,
+    netSizeLabel: label,
+    netSizeTooltip: tooltipText,
+  };
+}
+
 function mapCatalogItem(
   item: Record<string, unknown>,
   code: string,
@@ -384,6 +446,7 @@ function mapCatalogItem(
   const rawCurrency = typeof item.currency === 'string' ? item.currency.trim() : '';
   const currency = !rawCurrency || rawCurrency === 'грн' ? 'UAH' : rawCurrency;
   const dims = extractFullDimensions(item);
+  const netSize = extractNetSizeOption(item);
 
   return {
     productCode: code,
@@ -403,6 +466,9 @@ function mapCatalogItem(
     fullLengthMm: dims.fullLengthMm,
     fullWidthMm: dims.fullWidthMm,
     fullAreaSqm: dims.fullAreaSqm,
+    hasNetSize: netSize.hasNetSize,
+    netSizeLabel: netSize.netSizeLabel,
+    netSizeTooltip: netSize.netSizeTooltip,
     matchStatus: isExact ? 'exact' : 'fuzzy',
     fetchedAt: Date.now(),
     cityId,

@@ -108,4 +108,79 @@ describe('viyarApi response unwrapping', () => {
     );
     expect(fuzzy?.matchStatus).toBe('fuzzy');
   });
+
+  it('extracts Чистий розмір option from _source.options[]', () => {
+    const withNetSize = {
+      hits: {
+        hits: [
+          {
+            _source: {
+              product_code: '173677',
+              product_title: 'Стільниця EGGER F676',
+              price: 6873.72,
+              options: [
+                {
+                  type: 'net_size',
+                  expired_at: '2076-08-10T15:45:04.747716+00:00',
+                  tooltip: {
+                    title: 'Чистий розмір',
+                    description: 'Сплачуйте не за весь лист матеріалу, а лише за потрібні деталі.',
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    };
+    const r1 = mapSearchPayloadToEnriched(withNetSize, '173677', 'city1', 'https://viyar.ua');
+    expect(r1?.hasNetSize).toBe(true);
+    expect(r1?.netSizeLabel).toBe('Чистий розмір');
+    expect(r1?.netSizeTooltip).toContain('Чистий розмір');
+
+    const withProdOrder = {
+      hits: {
+        hits: [
+          {
+            _source: {
+              product_code: '13453',
+              product_title: 'ДСП Egger U750',
+              price: 5961.18,
+              options: [
+                {
+                  type: 'production_orders',
+                  expired_at: '2076-08-10T15:09:08.119766+00:00',
+                  tooltip: {
+                    title: 'Чистий розмір для виробничих замовлень',
+                    description: 'Сплачуйте лише за потрібні деталі.',
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    };
+    const r2 = mapSearchPayloadToEnriched(withProdOrder, '13453', 'city1', 'https://viyar.ua');
+    expect(r2?.hasNetSize).toBe(true);
+    expect(r2?.netSizeLabel).toBe('Чистий розмір (виробн.)');
+
+    const withoutOptions = {
+      hits: {
+        hits: [
+          {
+            _source: {
+              product_code: '183868',
+              product_title: 'ДСП Egger F637',
+              price: 6742.08,
+              options: [],
+            },
+          },
+        ],
+      },
+    };
+    const r3 = mapSearchPayloadToEnriched(withoutOptions, '183868', 'city1', 'https://viyar.ua');
+    expect(r3?.hasNetSize).toBe(false);
+    expect(r3?.netSizeLabel).toBeNull();
+  });
 });

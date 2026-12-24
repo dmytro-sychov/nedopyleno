@@ -38,6 +38,11 @@
   --red-text-light: #991b1b;
   --red-text-dark: #fca5a5;
 
+  --blue-bg-light: #dbeafe;
+  --blue-bg-dark: #172554;
+  --blue-text-light: #1e40af;
+  --blue-text-dark: #93c5fd;
+
   --bg-page: light-dark(var(--bg-page-light), var(--bg-page-dark));
   --bg-surface: light-dark(var(--bg-surface-light), var(--bg-surface-dark));
   --bg-subtle: light-dark(var(--bg-subtle-light), var(--bg-subtle-dark));
@@ -54,6 +59,8 @@
   --green-text: light-dark(var(--green-text-light), var(--green-text-dark));
   --red-bg: light-dark(var(--red-bg-light), var(--red-bg-dark));
   --red-text: light-dark(var(--red-text-light), var(--red-text-dark));
+  --blue-bg: light-dark(var(--blue-bg-light), var(--blue-bg-dark));
+  --blue-text: light-dark(var(--blue-text-light), var(--blue-text-dark));
 
   --radius-sm: 6px;
   --radius-md: 10px;
@@ -484,6 +491,11 @@ select:focus-visible {
 .badge-red {
   background: var(--red-bg);
   color: var(--red-text);
+}
+
+.badge-blue {
+  background: var(--blue-bg);
+  color: var(--blue-text);
 }
 
 .card-body {

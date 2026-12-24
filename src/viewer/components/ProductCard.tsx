@@ -6,6 +6,7 @@ import {
   ExternalLink,
   ImageOff,
   RefreshCw,
+  Scissors,
 } from 'lucide-react';
 import type { EnrichedProduct, ProductGroup } from '../../types/models';
 import {
@@ -167,6 +168,16 @@ export function ProductCard({
                 {sh}
               </span>
             ))}
+
+          {enriched?.hasNetSize && (
+            <span
+              className="badge badge-blue"
+              title={enriched.netSizeTooltip ?? undefined}
+            >
+              <Scissors size={11} />
+              {enriched.netSizeLabel ?? 'Чистий розмір'}
+            </span>
+          )}
         </div>
 
         <h2 className="card-title">{group.name}</h2>

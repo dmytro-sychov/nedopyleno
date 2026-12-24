@@ -66,6 +66,9 @@ export interface EnrichedProduct {
   fullLengthMm?: number | null;
   fullWidthMm?: number | null;
   fullAreaSqm?: number | null;
+  hasNetSize?: boolean;
+  netSizeLabel?: string | null;
+  netSizeTooltip?: string | null;
   matchStatus: MatchStatus;
   errorMessage?: string;
   fetchedAt: number;
