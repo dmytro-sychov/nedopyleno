@@ -57,7 +57,6 @@ describe('viyarApi response unwrapping', () => {
     );
     expect(result?.images).toEqual([
       'https://viyarua-www-prod.s3.eu-central-1.amazonaws.com/hardware/ph38468_RvdXm_67322683b655f8e7ba960242.jpg',
-      'https://viyar.ua/upload/photos/ph38468_RvdXm.jpg',
     ]);
     expect(result?.brand).toBe('Aluprofil');
   });

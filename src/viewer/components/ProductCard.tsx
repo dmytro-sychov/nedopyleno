@@ -1,8 +1,6 @@
 import { useState } from 'react';
 import {
   Check,
-  ChevronLeft,
-  ChevronRight,
   ExternalLink,
   ImageOff,
   RefreshCw,
@@ -30,14 +28,11 @@ export function ProductCard({
   showSheetTags,
   onRefresh,
 }: ProductCardProps) {
-  const [imgIdx, setImgIdx] = useState(0);
   const [imgFailed, setImgFailed] = useState(false);
   const [copied, setCopied] = useState(false);
   const [expanded, setExpanded] = useState(false);
 
-  const images = enriched?.images ?? [];
-  const safeIdx = images.length > 0 ? imgIdx % images.length : 0;
-  const activeImg = images[safeIdx] ?? null;
+  const activeImg = enriched?.images?.[0] ?? null;
 
   const convertedSite = convertSitePriceToExcelUnit(group, enriched);
   const savingsPct = computeSavingsPercent(group, enriched);
@@ -73,32 +68,6 @@ export function ProductCard({
             <ImageOff size={28} />
             <span>{isLoading ? 'Завантаження фото…' : 'Фото відсутнє'}</span>
           </div>
-        )}
-
-        {images.length > 1 && !imgFailed && (
-          <>
-            <button
-              type="button"
-              className="media-nav prev"
-              aria-label="Попереднє фото"
-              onClick={() => setImgIdx((i) => (i - 1 + images.length) % images.length)}
-            >
-              <ChevronLeft size={16} />
-            </button>
-            <button
-              type="button"
-              className="media-nav next"
-              aria-label="Наступне фото"
-              onClick={() => setImgIdx((i) => (i + 1) % images.length)}
-            >
-              <ChevronRight size={16} />
-            </button>
-            <div className="media-dots" aria-hidden="true">
-              {images.slice(0, 6).map((url, idx) => (
-                <span key={url} className={`media-dot ${idx === safeIdx ? 'active' : ''}`} />
-              ))}
-            </div>
-          </>
         )}
 
         <div className="card-badges-overlay">

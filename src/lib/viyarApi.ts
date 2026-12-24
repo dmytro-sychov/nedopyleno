@@ -184,40 +184,40 @@ function extractMeasure(item: Record<string, unknown>): string | null {
 }
 
 function extractImages(item: Record<string, unknown>): string[] {
-  const urls = new Set<string>();
-  const add = (candidate: unknown) => {
+  const tryUrl = (candidate: unknown): string | null => {
     if (typeof candidate === 'string') {
-      const normalized = normalizeViyarUrl(candidate);
-      if (normalized) urls.add(normalized);
+      return normalizeViyarUrl(candidate);
     }
+    return null;
   };
 
-  add(item.preview_path);
-  add(item.preview_path_old);
-  add(item.picture);
-  add(item.image);
-  add(item.image_url);
-  add(item.photo);
+  const direct =
+    tryUrl(item.preview_path) ??
+    tryUrl(item.preview_path_old) ??
+    tryUrl(item.picture) ??
+    tryUrl(item.image) ??
+    tryUrl(item.image_url) ??
+    tryUrl(item.photo);
+  if (direct) return [direct];
 
-  if (Array.isArray(item.images)) {
-    for (const img of item.images) {
-      if (typeof img === 'string') add(img);
-      else if (img && typeof img === 'object') {
-        const obj = img as Record<string, unknown>;
-        add(obj.path ?? obj.url ?? obj.src ?? obj.preview_path);
-      }
+  for (const arr of [item.images, item.photos]) {
+    if (!Array.isArray(arr)) continue;
+    for (const img of arr) {
+      const url =
+        typeof img === 'string'
+          ? tryUrl(img)
+          : img && typeof img === 'object'
+            ? tryUrl(
+                (img as Record<string, unknown>).path ??
+                  (img as Record<string, unknown>).url ??
+                  (img as Record<string, unknown>).src ??
+                  (img as Record<string, unknown>).preview_path,
+              )
+            : null;
+      if (url) return [url];
     }
   }
-  if (Array.isArray(item.photos)) {
-    for (const img of item.photos) {
-      if (typeof img === 'string') add(img);
-      else if (img && typeof img === 'object') {
-        const obj = img as Record<string, unknown>;
-        add(obj.path ?? obj.url ?? obj.src ?? obj.preview_path);
-      }
-    }
-  }
-  return Array.from(urls);
+  return [];
 }
 
 function unwrapItem(raw: Record<string, unknown>): Record<string, unknown> {
