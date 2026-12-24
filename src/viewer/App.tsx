@@ -1,0 +1,535 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  DEFAULT_SETTINGS,
+  type AcquireRemnantsResponse,
+  type EnrichedProduct,
+  type ExtensionSettings,
+  type ProductGroup,
+  type WorkbookRecord,
+} from '../types/models';
+import {
+  clearAllData,
+  clearEnrichedProducts,
+  getAllEnrichedProducts,
+  getLatestWorkbook,
+  getStorageStats,
+  saveWorkbook,
+} from '../lib/db';
+import { loadSettings, saveSettings } from '../lib/settings';
+import { groupRemnantsByProduct } from '../lib/excelParser';
+import { EnrichmentQueue, type BulkEnrichmentState } from '../lib/enrichmentQueue';
+import { computeSavingsPercent } from '../lib/pricing';
+import type { ParseWorkerResponse } from '../workers/excelParser.worker';
+import { Header } from './components/Header';
+import { SheetTabs } from './components/SheetTabs';
+import { FilterBar, type FilterState } from './components/FilterBar';
+import { BulkProgressBar } from './components/BulkProgressBar';
+import { ProductCard } from './components/ProductCard';
+import { Pagination } from './components/Pagination';
+import { EmptyState } from './components/EmptyState';
+import { SettingsModal } from './components/SettingsModal';
+
+const ALL_SHEETS_TAB = '__ALL__';
+
+const INITIAL_FILTERS: FilterState = {
+  query: '',
+  section: '',
+  brand: '',
+  thickness: '',
+  enrichment: 'all',
+  sort: 'default',
+};
+
+function parseInWorker(buffer: ArrayBuffer): Promise<{ sheetNames: string[]; rows: WorkbookRecord['rows'] }> {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(new URL('../workers/excelParser.worker.ts', import.meta.url), {
+      type: 'module',
+    });
+    worker.onmessage = (e: MessageEvent<ParseWorkerResponse>) => {
+      worker.terminate();
+      if (e.data.ok) {
+        resolve({ sheetNames: e.data.sheetNames, rows: e.data.rows });
+      } else {
+        reject(new Error(e.data.error));
+      }
+    };
+    worker.onerror = (err) => {
+      worker.terminate();
+      reject(new Error(err.message || 'Помилка розбору Excel у Web Worker'));
+    };
+    worker.postMessage({ buffer }, [buffer]);
+  });
+}
+
+export function App() {
+  const [settings, setSettings] = useState<ExtensionSettings>(DEFAULT_SETTINGS);
+  const [workbook, setWorkbook] = useState<WorkbookRecord | null>(null);
+  const [enrichedMap, setEnrichedMap] = useState<Record<string, EnrichedProduct>>({});
+  const [loadingCodes, setLoadingCodes] = useState<Set<string>>(new Set());
+  const [bulkState, setBulkState] = useState<BulkEnrichmentState>({
+    status: 'idle',
+    total: 0,
+    completed: 0,
+    failed: 0,
+  });
+
+  const [activeTab, setActiveTab] = useState<string>(ALL_SHEETS_TAB);
+  const [filters, setFilters] = useState<FilterState>(INITIAL_FILTERS);
+  const [page, setPage] = useState(1);
+  const [isAcquiring, setIsAcquiring] = useState(false);
+  const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [storageStats, setStorageStats] = useState({
+    rowCount: 0,
+    enrichedCount: 0,
+    workbookFetchedAt: null as number | null,
+  });
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const queueRef = useRef<EnrichmentQueue | null>(null);
+
+  if (!queueRef.current) {
+    queueRef.current = new EnrichmentQueue({
+      concurrency: settings.enrichmentConcurrency,
+      onProduct: (product) => {
+        setEnrichedMap((prev) => ({ ...prev, [product.productCode]: product }));
+      },
+      onLoadingChange: (next) => setLoadingCodes(next),
+      onBulkChange: (next) => setBulkState(next),
+    });
+  }
+
+  // Apply theme attribute to :root
+  useEffect(() => {
+    const root = document.documentElement;
+    if (settings.theme === 'system') {
+      root.removeAttribute('data-theme');
+    } else {
+      root.setAttribute('data-theme', settings.theme);
+    }
+  }, [settings.theme]);
+
+  // Initial load from storage & IndexedDB
+  useEffect(() => {
+    (async () => {
+      const [loadedSettings, savedWb, savedProducts] = await Promise.all([
+        loadSettings(),
+        getLatestWorkbook(),
+        getAllEnrichedProducts(),
+      ]);
+      setSettings(loadedSettings);
+      setEnrichedMap(savedProducts);
+      if (savedWb) {
+        setWorkbook(savedWb);
+        queueRef.current?.setContext({
+          cityId: savedWb.cityId,
+          cityKey: savedWb.cityKey,
+          concurrency: loadedSettings.enrichmentConcurrency,
+        });
+      }
+    })();
+  }, []);
+
+  const refreshStats = useCallback(async () => {
+    const stats = await getStorageStats();
+    setStorageStats(stats);
+  }, []);
+
+  useEffect(() => {
+    if (settingsOpen) {
+      void refreshStats();
+    }
+  }, [settingsOpen, refreshStats]);
+
+  const handleParsedBuffer = useCallback(
+    async (
+      buffer: ArrayBuffer,
+      meta: { source: 'auto' | 'manual'; filename: string; cityId: string; cityKey: string; cityName: string },
+    ) => {
+      const parsed = await parseInWorker(buffer);
+      const record: WorkbookRecord = {
+        id: 'latest',
+        fetchedAt: Date.now(),
+        source: meta.source,
+        filename: meta.filename,
+        cityId: meta.cityId,
+        cityKey: meta.cityKey,
+        cityName: meta.cityName,
+        sheetNames: parsed.sheetNames,
+        rows: parsed.rows,
+      };
+      await saveWorkbook(record);
+      setWorkbook(record);
+      setActiveTab(ALL_SHEETS_TAB);
+      setFilters(INITIAL_FILTERS);
+      setPage(1);
+      queueRef.current?.setContext({
+        cityId: record.cityId,
+        cityKey: record.cityKey,
+        concurrency: settings.enrichmentConcurrency,
+      });
+    },
+    [settings.enrichmentConcurrency],
+  );
+
+  const handleAcquireAuto = useCallback(async () => {
+    setErrorBanner(null);
+    setIsAcquiring(true);
+    try {
+      if (typeof chrome === 'undefined' || !chrome.runtime?.sendMessage) {
+        throw new Error('Автоматичне завантаження доступне лише всередині розширення Chrome.');
+      }
+
+      const meta = (await chrome.runtime.sendMessage({
+        type: 'ACQUIRE_REMNANTS_META',
+      })) as AcquireRemnantsResponse | undefined;
+
+      if (!meta || !meta.ok) {
+        throw new Error(meta?.error || 'Не вдалося отримати посилання на файл залишків.');
+      }
+
+      const res = await fetch(meta.xlsxUrl, { cache: 'no-store' });
+      if (!res.ok) {
+        throw new Error(`Помилка завантаження .xlsx (${res.status})`);
+      }
+      const buffer = await res.arrayBuffer();
+      await handleParsedBuffer(buffer, {
+        source: 'auto',
+        filename: meta.filename,
+        cityId: meta.cityId,
+        cityKey: meta.cityKey,
+        cityName: meta.cityName,
+      });
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsAcquiring(false);
+    }
+  }, [handleParsedBuffer]);
+
+  const handleLocalFile = useCallback(
+    async (file: File) => {
+      setErrorBanner(null);
+      setIsAcquiring(true);
+      try {
+        const buffer = await file.arrayBuffer();
+        await handleParsedBuffer(buffer, {
+          source: 'manual',
+          filename: file.name,
+          cityId: workbook?.cityId ?? '',
+          cityKey: workbook?.cityKey ?? '',
+          cityName: workbook?.cityName ?? 'Локальний файл',
+        });
+      } catch (err) {
+        setErrorBanner(
+          `Не вдалося прочитати файл ${file.name}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      } finally {
+        setIsAcquiring(false);
+      }
+    },
+    [handleParsedBuffer, workbook?.cityId, workbook?.cityKey, workbook?.cityName],
+  );
+
+  // Sheet tabs with unique product counts
+  const sheetTabs = useMemo(() => {
+    if (!workbook) return [];
+    const allGroups = groupRemnantsByProduct(workbook.rows, null);
+    const tabs = [{ id: ALL_SHEETS_TAB, label: 'Усі', count: allGroups.length }];
+    for (const name of workbook.sheetNames) {
+      const count = groupRemnantsByProduct(workbook.rows, name).length;
+      if (count > 0) {
+        tabs.push({ id: name, label: name, count });
+      }
+    }
+    return tabs;
+  }, [workbook]);
+
+  // Grouped products for current tab
+  const tabGroups = useMemo(() => {
+    if (!workbook) return [];
+    return groupRemnantsByProduct(
+      workbook.rows,
+      activeTab === ALL_SHEETS_TAB ? null : activeTab,
+    );
+  }, [workbook, activeTab]);
+
+  // Filter dropdown options derived from current tab
+  const filterOptions = useMemo(() => {
+    const sections = new Set<string>();
+    const brands = new Set<string>();
+    const thicknesses = new Set<number>();
+    for (const g of tabGroups) {
+      for (const s of g.sections) sections.add(s);
+      brands.add(g.brand);
+      for (const t of g.thicknesses) thicknesses.add(t);
+    }
+    return {
+      sections: Array.from(sections).sort((a, b) => a.localeCompare(b, 'uk')),
+      brands: Array.from(brands).sort((a, b) => a.localeCompare(b, 'uk')),
+      thicknesses: Array.from(thicknesses).sort((a, b) => a - b),
+    };
+  }, [tabGroups]);
+
+  // Apply search, filters, and sorting
+  const filteredGroups = useMemo(() => {
+    const q = filters.query.trim().toLowerCase();
+    const thickNum = filters.thickness ? Number(filters.thickness) : null;
+
+    const result = tabGroups.filter((g) => {
+      if (filters.section && !g.sections.includes(filters.section)) return false;
+      if (filters.brand && g.brand !== filters.brand) return false;
+      if (thickNum !== null && !g.thicknesses.includes(thickNum)) return false;
+
+      const enriched = enrichedMap[g.productCode];
+      if (filters.enrichment === 'enriched' && (!enriched || enriched.matchStatus === 'error')) {
+        return false;
+      }
+      if (filters.enrichment === 'pending' && enriched) return false;
+      if (filters.enrichment === 'fuzzy' && enriched?.matchStatus !== 'fuzzy') return false;
+      if (filters.enrichment === 'not_found' && enriched?.matchStatus !== 'not_found') {
+        return false;
+      }
+
+      if (q) {
+        const inCode = g.productCode.toLowerCase().includes(q);
+        const inName = g.name.toLowerCase().includes(q);
+        const inChars = g.remnants.some((r) => r.characteristicRaw.toLowerCase().includes(q));
+        if (!inCode && !inName && !inChars) return false;
+      }
+
+      return true;
+    });
+
+    const numCmp = (a: number | null | undefined, b: number | null | undefined, asc: boolean) => {
+      if (a === null || a === undefined) return 1;
+      if (b === null || b === undefined) return -1;
+      return asc ? a - b : b - a;
+    };
+
+    if (filters.sort !== 'default') {
+      result.sort((a: ProductGroup, b: ProductGroup) => {
+        switch (filters.sort) {
+          case 'excel_price_asc':
+            return numCmp(a.minPrice, b.minPrice, true);
+          case 'excel_price_desc':
+            return numCmp(a.minPrice, b.minPrice, false);
+          case 'unit_price_asc':
+            return numCmp(a.minUnitPrice, b.minUnitPrice, true);
+          case 'unit_price_desc':
+            return numCmp(a.minUnitPrice, b.minUnitPrice, false);
+          case 'site_price_asc':
+            return numCmp(enrichedMap[a.productCode]?.price, enrichedMap[b.productCode]?.price, true);
+          case 'site_price_desc':
+            return numCmp(enrichedMap[a.productCode]?.price, enrichedMap[b.productCode]?.price, false);
+          case 'savings_desc':
+            return numCmp(
+              computeSavingsPercent(a, enrichedMap[a.productCode]),
+              computeSavingsPercent(b, enrichedMap[b.productCode]),
+              false,
+            );
+          case 'pieces_desc':
+            return b.totalPieces - a.totalPieces;
+          default:
+            return 0;
+        }
+      });
+    }
+
+    return result;
+  }, [tabGroups, filters, enrichedMap]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredGroups.length / settings.pageSize));
+  const safePage = Math.min(page, totalPages);
+
+  const pageItems = useMemo(() => {
+    const start = (safePage - 1) * settings.pageSize;
+    return filteredGroups.slice(start, start + settings.pageSize);
+  }, [filteredGroups, safePage, settings.pageSize]);
+
+  // Lazy-enrich visible cards on current page when missing or TTL expired
+  useEffect(() => {
+    if (!workbook || pageItems.length === 0) return;
+    const ttlMs = settings.cacheTtlHours * 3600 * 1000;
+    const now = Date.now();
+    const toFetch = pageItems
+      .map((g) => g.productCode)
+      .filter((code) => {
+        const existing = enrichedMap[code];
+        if (!existing) return true;
+        if (existing.matchStatus === 'error') return false;
+        return now - existing.fetchedAt > ttlMs;
+      });
+    if (toFetch.length > 0) {
+      queueRef.current?.enqueueVisible(toFetch);
+    }
+  }, [workbook, pageItems, enrichedMap, settings.cacheTtlHours]);
+
+  const handleSaveSettings = (next: ExtensionSettings) => {
+    setSettings(next);
+    setPage(1);
+    queueRef.current?.setContext({ concurrency: next.enrichmentConcurrency });
+    void saveSettings(next);
+  };
+
+  const handleCycleTheme = () => {
+    const order: ExtensionSettings['theme'][] = ['system', 'light', 'dark'];
+    const nextTheme = order[(order.indexOf(settings.theme) + 1) % order.length];
+    handleSaveSettings({ ...settings, theme: nextTheme });
+  };
+
+  return (
+    <div className="app-shell">
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".xlsx,.xls"
+        hidden
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) void handleLocalFile(file);
+          e.target.value = '';
+        }}
+      />
+
+      <Header
+        workbook={workbook}
+        isAcquiring={isAcquiring}
+        isBulkRunning={bulkState.status !== 'idle'}
+        theme={settings.theme}
+        onReloadExcel={() => void handleAcquireAuto()}
+        onPickLocalFile={() => fileInputRef.current?.click()}
+        onEnrichSheet={() =>
+          queueRef.current?.startBulk(filteredGroups.map((g) => g.productCode))
+        }
+        onCycleTheme={handleCycleTheme}
+        onOpenSettings={() => setSettingsOpen(true)}
+      />
+
+      {errorBanner && (
+        <div className="status-banner error" role="alert">
+          <span>{errorBanner}</span>
+          <button type="button" className="btn btn-sm" onClick={() => setErrorBanner(null)}>
+            Закрити
+          </button>
+        </div>
+      )}
+
+      <BulkProgressBar
+        state={bulkState}
+        onPause={() => queueRef.current?.pauseBulk()}
+        onResume={() => queueRef.current?.resumeBulk()}
+        onCancel={() => queueRef.current?.cancelBulk()}
+      />
+
+      {!workbook ? (
+        <EmptyState
+          isAcquiring={isAcquiring}
+          onAcquireAuto={() => void handleAcquireAuto()}
+          onPickLocalFile={() => fileInputRef.current?.click()}
+          onDropFile={(file) => void handleLocalFile(file)}
+        />
+      ) : (
+        <>
+          <SheetTabs
+            tabs={sheetTabs}
+            activeTab={activeTab}
+            onSelect={(id) => {
+              setActiveTab(id);
+              setPage(1);
+            }}
+          />
+
+          <FilterBar
+            filters={filters}
+            sections={filterOptions.sections}
+            brands={filterOptions.brands}
+            thicknesses={filterOptions.thicknesses}
+            onChange={(next) => {
+              setFilters(next);
+              setPage(1);
+            }}
+            onReset={() => {
+              setFilters(INITIAL_FILTERS);
+              setPage(1);
+            }}
+          />
+
+          <div className="summary-strip">
+            <span>
+              Знайдено товарів: <strong>{filteredGroups.length}</strong> з {tabGroups.length}
+            </span>
+            <span>
+              Усього шматків у вибірці:{' '}
+              <strong>
+                {filteredGroups.reduce((acc, g) => acc + g.totalPieces, 0)}
+              </strong>
+            </span>
+          </div>
+
+          {pageItems.length === 0 ? (
+            <div className="empty-state">
+              <p style={{ margin: 0 }}>За вибраними фільтрами товарів не знайдено.</p>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  setFilters(INITIAL_FILTERS);
+                  setPage(1);
+                }}
+              >
+                Скинути фільтри
+              </button>
+            </div>
+          ) : (
+            <main className="card-grid">
+              {pageItems.map((group) => (
+                <ProductCard
+                  key={group.productCode}
+                  group={group}
+                  enriched={enrichedMap[group.productCode]}
+                  isLoading={loadingCodes.has(group.productCode)}
+                  showSheetTags={activeTab === ALL_SHEETS_TAB}
+                  onRefresh={(code) => queueRef.current?.enqueueSingle(code, 0)}
+                />
+              ))}
+            </main>
+          )}
+
+          <Pagination
+            page={safePage}
+            totalPages={totalPages}
+            pageSize={settings.pageSize}
+            totalItems={filteredGroups.length}
+            onPageChange={(p) => {
+              setPage(p);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onPageSizeChange={(size) => handleSaveSettings({ ...settings, pageSize: size })}
+          />
+        </>
+      )}
+
+      <SettingsModal
+        isOpen={settingsOpen}
+        settings={settings}
+        storageStats={storageStats}
+        onClose={() => setSettingsOpen(false)}
+        onSave={handleSaveSettings}
+        onClearEnriched={async () => {
+          await clearEnrichedProducts();
+          setEnrichedMap({});
+          await refreshStats();
+        }}
+        onClearAll={async () => {
+          queueRef.current?.clearAll();
+          await clearAllData();
+          setWorkbook(null);
+          setEnrichedMap({});
+          await refreshStats();
+          setSettingsOpen(false);
+        }}
+      />
+    </div>
+  );
+}
