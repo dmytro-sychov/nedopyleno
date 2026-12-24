@@ -43,7 +43,7 @@ export function Header({
       <div className="brand-block">
         <img src="icons/icon-48.png" alt="" className="brand-logo" width={36} height={36} />
         <div>
-          <h1 className="brand-title">ВіЯр Залишки — Каталог</h1>
+          <h1 className="brand-title">Недопилено</h1>
           <div className="brand-meta">
             {workbook ? (
               <>

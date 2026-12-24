@@ -42,7 +42,7 @@ export function EmptyState({
       onDrop={handleDrop}
     >
       <FileSpreadsheet size={48} style={{ color: 'var(--accent)' }} />
-      <h2 style={{ margin: 0 }}>Каталог залишків ВіЯр</h2>
+      <h2 style={{ margin: 0 }}>Недопилено</h2>
       <p style={{ margin: 0, color: 'var(--text-secondary)', maxWidth: '520px' }}>
         Автоматично завантажте актуальний прайс залишків для вашого вибраного міста на{' '}
         <strong>viyar.ua</strong> або перетягніть сюди локальний файл <code>.xlsx</code>.

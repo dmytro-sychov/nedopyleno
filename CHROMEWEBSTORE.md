@@ -1,11 +1,11 @@
-# Chrome Web Store Listing — ВіЯр Залишки — Каталог
+# Chrome Web Store Listing — Недопилено
 
 > Last Updated: 2026-12-24
 
 ## Store Listing
 
 **Extension Name** [REQUIRED]
-ВіЯр Залишки — Каталог
+Недопилено
 
 **Short Description** [REQUIRED]
 Зручний каталог залишків плитних матеріалів та стільниць ВіЯр з фото, цінами сайту, розрахунком вигоди й фільтрами.

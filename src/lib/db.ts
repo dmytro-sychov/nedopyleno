@@ -1,20 +1,23 @@
 import type { EnrichedProduct, WorkbookRecord } from '../types/models';
 
 const DB_NAME = 'nedopyleno_db';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_WORKBOOKS = 'workbooks';
 const STORE_PRODUCTS = 'products';
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
-    req.onupgradeneeded = () => {
+    req.onupgradeneeded = (event) => {
       const db = req.result;
       if (!db.objectStoreNames.contains(STORE_WORKBOOKS)) {
         db.createObjectStore(STORE_WORKBOOKS, { keyPath: 'id' });
       }
       if (!db.objectStoreNames.contains(STORE_PRODUCTS)) {
         db.createObjectStore(STORE_PRODUCTS, { keyPath: 'productCode' });
+      } else if (event.oldVersion > 0 && event.oldVersion < 2) {
+        // Clear stale v1 product records that had false "fuzzy" status
+        req.transaction?.objectStore(STORE_PRODUCTS).clear();
       }
     };
     req.onsuccess = () => resolve(req.result);

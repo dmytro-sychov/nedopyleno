@@ -161,6 +161,12 @@ function extractMeasure(item: Record<string, unknown>): string | null {
   if (typeof item.base_measure === 'string' && item.base_measure.trim()) {
     return item.base_measure.trim();
   }
+  if (item.base_measure && typeof item.base_measure === 'object') {
+    const bm = item.base_measure as Record<string, unknown>;
+    if (typeof bm.name === 'string' && bm.name.trim()) {
+      return bm.name.trim();
+    }
+  }
   if (typeof item.measure === 'string' && item.measure.trim()) {
     return item.measure.trim();
   }
@@ -187,6 +193,8 @@ function extractImages(item: Record<string, unknown>): string[] {
   };
 
   add(item.preview_path);
+  add(item.preview_path_old);
+  add(item.picture);
   add(item.image);
   add(item.image_url);
   add(item.photo);
@@ -212,24 +220,80 @@ function extractImages(item: Record<string, unknown>): string[] {
   return Array.from(urls);
 }
 
-function extractItemsArray(payload: unknown): Record<string, unknown>[] {
+function unwrapItem(raw: Record<string, unknown>): Record<string, unknown> {
+  if (raw._source && typeof raw._source === 'object' && !Array.isArray(raw._source)) {
+    return raw._source as Record<string, unknown>;
+  }
+  return raw;
+}
+
+function flattenItems(arr: unknown[]): Record<string, unknown>[] {
+  const out: Record<string, unknown>[] = [];
+  for (const entry of arr) {
+    if (Array.isArray(entry)) {
+      out.push(...flattenItems(entry));
+    } else if (entry && typeof entry === 'object') {
+      out.push(unwrapItem(entry as Record<string, unknown>));
+    }
+  }
+  return out;
+}
+
+export function extractItemsArray(payload: unknown): Record<string, unknown>[] {
   if (!payload) return [];
   if (Array.isArray(payload)) {
-    return payload.filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object'));
+    const out: Record<string, unknown>[] = [];
+    for (const entry of payload) {
+      if (Array.isArray(entry)) {
+        out.push(...flattenItems(entry));
+      } else if (entry && typeof entry === 'object') {
+        const obj = entry as Record<string, unknown>;
+        if (Array.isArray(obj.items)) {
+          out.push(...flattenItems(obj.items));
+        } else {
+          out.push(unwrapItem(obj));
+        }
+      }
+    }
+    return out;
   }
   if (typeof payload !== 'object') return [];
   const obj = payload as Record<string, unknown>;
+
+  // Elasticsearch: { hits: { hits: [ { _source: {...} } ] } }
+  if (obj.hits && typeof obj.hits === 'object' && !Array.isArray(obj.hits)) {
+    const innerHits = (obj.hits as Record<string, unknown>).hits;
+    if (Array.isArray(innerHits)) {
+      return flattenItems(innerHits);
+    }
+  }
+
   for (const key of ['items', 'products', 'results', 'data', 'hits', 'list']) {
     const val = obj[key];
     if (Array.isArray(val)) {
-      return val.filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object'));
-    }
-    if (val && typeof val === 'object') {
+      const extracted = extractItemsArray(val);
+      if (extracted.length > 0) return extracted;
+    } else if (val && typeof val === 'object') {
       const nested = extractItemsArray(val);
       if (nested.length > 0) return nested;
     }
   }
   return [];
+}
+
+function isExactCodeMatch(item: Record<string, unknown>, cleanCode: string): boolean {
+  const candidates = [item.product_code, item.code, item.sku, item.id];
+  const normalizedTarget = cleanCode.replace(/^0+/, '') || cleanCode;
+  for (const c of candidates) {
+    if (c === null || c === undefined) continue;
+    const str = String(c).trim();
+    if (!str) continue;
+    if (str === cleanCode) return true;
+    if (/^\d+$/.test(str) && /^\d+$/.test(cleanCode)) {
+      if ((str.replace(/^0+/, '') || str) === normalizedTarget) return true;
+    }
+  }
+  return false;
 }
 
 function mapCatalogItem(
@@ -250,6 +314,9 @@ function mapCatalogItem(
     (typeof item.href === 'string' && item.href) ||
     null;
 
+  const rawCurrency = typeof item.currency === 'string' ? item.currency.trim() : '';
+  const currency = !rawCurrency || rawCurrency === 'грн' ? 'UAH' : rawCurrency;
+
   return {
     productCode: code,
     title: title.trim(),
@@ -258,17 +325,30 @@ function mapCatalogItem(
     images: extractImages(item),
     price: parseNumericPrice(item.price),
     oldPrice: parseNumericPrice(item.oldprice ?? item.old_price),
-    currency: typeof item.currency === 'string' && item.currency ? item.currency : 'UAH',
+    currency,
     measure: extractMeasure(item),
     availability:
-      typeof item.availability_status_type === 'string'
-        ? item.availability_status_type
-        : null,
+      (typeof item.availability_status_type === 'string' && item.availability_status_type) ||
+      (typeof item.presence === 'string' && item.presence) ||
+      null,
     brand: typeof item.brand === 'string' ? item.brand : null,
     matchStatus: isExact ? 'exact' : 'fuzzy',
     fetchedAt: Date.now(),
     cityId,
   };
+}
+
+export function mapSearchPayloadToEnriched(
+  payload: unknown,
+  code: string,
+  cityId: string,
+  searchUrl: string,
+): EnrichedProduct | null {
+  const items = extractItemsArray(payload);
+  if (items.length === 0) return null;
+  const exact = items.find((it) => isExactCodeMatch(it, code));
+  const chosen = exact ?? items[0];
+  return mapCatalogItem(chosen, code, cityId, searchUrl, Boolean(exact));
 }
 
 async function fallbackHtmlSearch(
@@ -371,14 +451,8 @@ export async function lookupProductByCode(
     const filterQuery = JSON.stringify({ product_code: { $in: [cleanCode] } });
     const catalogPath = `/apiNew/catalog/search?filter_query=${encodeURIComponent(filterQuery)}&page=1&limit=5&city_id=${encodeURIComponent(cityId)}&lang=uk`;
     const catalogPayload = await signedViyarGet<unknown>(catalogPath);
-    const items = extractItemsArray(catalogPayload);
-    if (items.length > 0) {
-      const exact = items.find(
-        (it) => String(it.product_code ?? it.code ?? '').trim() === cleanCode,
-      );
-      const chosen = exact ?? items[0];
-      return mapCatalogItem(chosen, cleanCode, cityId, searchUrl, Boolean(exact));
-    }
+    const mapped = mapSearchPayloadToEnriched(catalogPayload, cleanCode, cityId, searchUrl);
+    if (mapped) return mapped;
   } catch (err) {
     if (err instanceof ViyarHttpError && (err.status === 429 || err.status >= 500)) {
       throw err;
@@ -389,14 +463,8 @@ export async function lookupProductByCode(
   try {
     const msPath = `/apiNew/multisearch/search?query=${encodeURIComponent(cleanCode)}&uid=${encodeURIComponent(getAnonUid())}&lang=uk&categories=0&limit=5&offset=0&fields=true&location=${encodeURIComponent(cityKey)}`;
     const msPayload = await signedViyarGet<unknown>(msPath);
-    const items = extractItemsArray(msPayload);
-    if (items.length > 0) {
-      const exact = items.find(
-        (it) => String(it.product_code ?? it.code ?? it.sku ?? '').trim() === cleanCode,
-      );
-      const chosen = exact ?? items[0];
-      return mapCatalogItem(chosen, cleanCode, cityId, searchUrl, Boolean(exact));
-    }
+    const mapped = mapSearchPayloadToEnriched(msPayload, cleanCode, cityId, searchUrl);
+    if (mapped) return mapped;
     return {
       productCode: cleanCode,
       title: `Товар ${cleanCode}`,
