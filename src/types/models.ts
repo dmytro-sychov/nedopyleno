@@ -112,3 +112,46 @@ export interface ActiveCityResponse {
   cityId: string | null;
   cityKey: string | null;
 }
+
+export interface RemnantWatch {
+  id: string;
+  label: string;
+  enabled: boolean;
+  query: string;
+  brand: string;
+  thickness: number | null;
+  sizeMode: 'min' | 'max';
+  lengthMm: number | null;
+  widthMm: number | null;
+  areaSqm: number | null;
+  maxPrice: number | null;
+  createdAt: number;
+  lastMatchedCount: number;
+  lastMatchedAt: number | null;
+}
+
+export interface WatchScheduleConfig {
+  enabled: boolean;
+  intervalMinutes: number;
+  lastCheckedAt: number | null;
+  lastError: string | null;
+}
+
+export const DEFAULT_WATCH_SCHEDULE: WatchScheduleConfig = {
+  enabled: false,
+  intervalMinutes: 360,
+  lastCheckedAt: null,
+  lastError: null,
+};
+
+export interface WatchCheckResult {
+  ok: boolean;
+  checkedAt: number;
+  totalNewMatches: number;
+  matchedWatches: Array<{
+    watchId: string;
+    matchCount: number;
+    newCount: number;
+  }>;
+  error?: string;
+}

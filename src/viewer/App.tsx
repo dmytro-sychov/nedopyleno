@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   DEFAULT_SETTINGS,
+  DEFAULT_WATCH_SCHEDULE,
   type AcquireRemnantsResponse,
   type ActiveCityResponse,
   type EnrichedProduct,
   type ExtensionSettings,
   type ProductGroup,
+  type RemnantWatch,
+  type WatchCheckResult,
+  type WatchScheduleConfig,
   type WorkbookRecord,
 } from '../types/models';
 import {
@@ -17,6 +21,13 @@ import {
   saveWorkbook,
 } from '../lib/db';
 import { loadSettings, saveSettings } from '../lib/settings';
+import {
+  consumePendingWatchId,
+  loadWatches,
+  loadWatchSchedule,
+  saveWatches,
+  saveWatchSchedule,
+} from '../lib/watchStorage';
 import { groupRemnantsByProduct } from '../lib/excelParser';
 import { EnrichmentQueue, type BulkEnrichmentState } from '../lib/enrichmentQueue';
 import { computeSavingsPercent, convertSitePriceToExcelUnit } from '../lib/pricing';
@@ -30,6 +41,7 @@ import { ProductCard } from './components/ProductCard';
 import { Pagination } from './components/Pagination';
 import { EmptyState } from './components/EmptyState';
 import { SettingsModal } from './components/SettingsModal';
+import { WatchlistModal } from './components/WatchlistModal';
 
 const ALL_SHEETS_TAB = '__ALL__';
 
@@ -86,6 +98,11 @@ export function App() {
   const [infoBanner, setInfoBanner] = useState<string | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [watchlistOpen, setWatchlistOpen] = useState(false);
+  const [watches, setWatches] = useState<RemnantWatch[]>([]);
+  const [watchSchedule, setWatchSchedule] = useState<WatchScheduleConfig>(DEFAULT_WATCH_SCHEDULE);
+  const [isCheckingWatches, setIsCheckingWatches] = useState(false);
+  const [watchCheckMsg, setWatchCheckMsg] = useState<string | null>(null);
   const [storageStats, setStorageStats] = useState({
     rowCount: 0,
     enrichedCount: 0,
@@ -230,16 +247,42 @@ export function App() {
     [handleAcquireAuto],
   );
 
+  const applyWatchToFilters = useCallback((watch: RemnantWatch) => {
+    setActiveTab(ALL_SHEETS_TAB);
+    setFilters({
+      ...INITIAL_FILTERS,
+      query: watch.query,
+      brand: watch.brand,
+      thickness: watch.thickness !== null ? String(watch.thickness) : '',
+      sizeMode: watch.sizeMode,
+      minLength: watch.lengthMm !== null ? String(watch.lengthMm) : '',
+      minWidth: watch.widthMm !== null ? String(watch.widthMm) : '',
+      minArea: watch.areaSqm !== null ? String(watch.areaSqm) : '',
+    });
+    setPage(1);
+    setWatchlistOpen(false);
+  }, []);
+
   // Initial load from storage & IndexedDB
   useEffect(() => {
     (async () => {
-      const [loadedSettings, savedWb, savedProducts] = await Promise.all([
-        loadSettings(),
-        getLatestWorkbook(),
-        getAllEnrichedProducts(),
-      ]);
+      const [loadedSettings, savedWb, savedProducts, loadedWatches, loadedSchedule, pendingWatchId] =
+        await Promise.all([
+          loadSettings(),
+          getLatestWorkbook(),
+          getAllEnrichedProducts(),
+          loadWatches(),
+          loadWatchSchedule(),
+          consumePendingWatchId(),
+        ]);
       setSettings(loadedSettings);
       setEnrichedMap(savedProducts);
+      setWatches(loadedWatches);
+      setWatchSchedule(loadedSchedule);
+      if (pendingWatchId) {
+        const match = loadedWatches.find((w) => w.id === pendingWatchId);
+        if (match) applyWatchToFilters(match);
+      }
       if (savedWb) {
         setWorkbook(savedWb);
         queueRef.current?.setContext({
@@ -250,7 +293,28 @@ export function App() {
         void checkActiveCityAndSync(savedWb);
       }
     })();
-  }, [checkActiveCityAndSync]);
+  }, [checkActiveCityAndSync, applyWatchToFilters]);
+
+  // Listen for notification click filter commands from service worker
+  useEffect(() => {
+    if (typeof chrome === 'undefined' || !chrome.runtime?.onMessage) return;
+    const onMsg = (msg: { type?: string; watchId?: string }) => {
+      if (msg?.type === 'APPLY_WATCH_FILTER' && msg.watchId) {
+        void (async () => {
+          const [latestWb, latestWatches] = await Promise.all([
+            getLatestWorkbook(),
+            loadWatches(),
+          ]);
+          if (latestWb) setWorkbook(latestWb);
+          setWatches(latestWatches);
+          const match = latestWatches.find((w) => w.id === msg.watchId);
+          if (match) applyWatchToFilters(match);
+        })();
+      }
+    };
+    chrome.runtime.onMessage.addListener(onMsg);
+    return () => chrome.runtime.onMessage.removeListener(onMsg);
+  }, [applyWatchToFilters]);
 
   // Re-check active city when returning to the viewer tab
   useEffect(() => {
@@ -458,6 +522,58 @@ export function App() {
     handleSaveSettings({ ...settings, theme: nextTheme });
   };
 
+  const handleSaveWatches = async (next: RemnantWatch[]) => {
+    setWatches(next);
+    await saveWatches(next);
+    if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
+      void chrome.runtime.sendMessage({ type: 'SYNC_WATCH_ALARM' });
+    }
+  };
+
+  const handleSaveWatchSchedule = async (next: WatchScheduleConfig) => {
+    setWatchSchedule(next);
+    await saveWatchSchedule(next);
+    if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
+      void chrome.runtime.sendMessage({ type: 'SYNC_WATCH_ALARM' });
+    }
+  };
+
+  const handleRunWatchCheckNow = async () => {
+    if (typeof chrome === 'undefined' || !chrome.runtime?.sendMessage) {
+      setWatchCheckMsg('Фонова перевірка доступна лише всередині розширення Chrome.');
+      return;
+    }
+    setIsCheckingWatches(true);
+    setWatchCheckMsg(null);
+    try {
+      const res = (await chrome.runtime.sendMessage({
+        type: 'RUN_WATCH_CHECK_NOW',
+      })) as WatchCheckResult | undefined;
+
+      const [updatedWb, updatedWatches, updatedSchedule, updatedProducts] = await Promise.all([
+        getLatestWorkbook(),
+        loadWatches(),
+        loadWatchSchedule(),
+        getAllEnrichedProducts(),
+      ]);
+      if (updatedWb) setWorkbook(updatedWb);
+      setWatches(updatedWatches);
+      setWatchSchedule(updatedSchedule);
+      setEnrichedMap(updatedProducts);
+
+      if (res?.ok) {
+        const totalMatches = res.matchedWatches.reduce((a, m) => a + m.matchCount, 0);
+        setWatchCheckMsg(`Перевірено: знайдено ${totalMatches} збігів.`);
+      } else {
+        setWatchCheckMsg(res?.error || 'Не вдалося виконати перевірку.');
+      }
+    } catch (err) {
+      setWatchCheckMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsCheckingWatches(false);
+    }
+  };
+
   return (
     <div className="app-shell">
       <input
@@ -477,11 +593,13 @@ export function App() {
         isAcquiring={isAcquiring}
         isBulkRunning={bulkState.status !== 'idle'}
         theme={settings.theme}
+        activeWatchCount={watches.filter((w) => w.enabled).length}
         onReloadExcel={() => void handleAcquireAuto()}
         onPickLocalFile={() => fileInputRef.current?.click()}
         onEnrichSheet={() =>
           queueRef.current?.startBulk(filteredGroups.map((g) => g.productCode))
         }
+        onOpenWatchlist={() => setWatchlistOpen(true)}
         onCycleTheme={handleCycleTheme}
         onOpenSettings={() => setSettingsOpen(true)}
       />
@@ -615,6 +733,19 @@ export function App() {
           await refreshStats();
           setSettingsOpen(false);
         }}
+      />
+
+      <WatchlistModal
+        isOpen={watchlistOpen}
+        watches={watches}
+        schedule={watchSchedule}
+        isCheckingNow={isCheckingWatches}
+        lastCheckMessage={watchCheckMsg}
+        onClose={() => setWatchlistOpen(false)}
+        onSaveWatches={(next) => void handleSaveWatches(next)}
+        onSaveSchedule={(next) => void handleSaveWatchSchedule(next)}
+        onRunCheckNow={() => void handleRunWatchCheckNow()}
+        onApplyWatchFilter={applyWatchToFilters}
       />
 
       <footer className="app-footer">

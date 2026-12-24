@@ -1,4 +1,5 @@
 import {
+  Bell,
   FileSpreadsheet,
   Moon,
   RefreshCw,
@@ -15,9 +16,11 @@ interface HeaderProps {
   isAcquiring: boolean;
   isBulkRunning: boolean;
   theme: ThemePreference;
+  activeWatchCount: number;
   onReloadExcel: () => void;
   onPickLocalFile: () => void;
   onEnrichSheet: () => void;
+  onOpenWatchlist: () => void;
   onCycleTheme: () => void;
   onOpenSettings: () => void;
 }
@@ -27,9 +30,11 @@ export function Header({
   isAcquiring,
   isBulkRunning,
   theme,
+  activeWatchCount,
   onReloadExcel,
   onPickLocalFile,
   onEnrichSheet,
+  onOpenWatchlist,
   onCycleTheme,
   onOpenSettings,
 }: HeaderProps) {
@@ -94,6 +99,17 @@ export function Header({
             Оновити весь аркуш
           </button>
         )}
+
+        <button
+          type="button"
+          className="btn"
+          onClick={onOpenWatchlist}
+          title="Відстеження потрібних залишків за розкладом"
+        >
+          <Bell size={16} />
+          Відстеження
+          {activeWatchCount > 0 && <span className="tab-count">{activeWatchCount}</span>}
+        </button>
 
         <button
           type="button"

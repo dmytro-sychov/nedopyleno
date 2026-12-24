@@ -21,7 +21,8 @@
 Групування всіх доступних шматків за кодом товару з точними розмірами, товщиною, штрихкодами та розрахунком ціни за м² або м.п.
 Автоматичне підвантаження фото товарів, перерахунок ціни сайту в одиниці за м² або м.п. та відображення відсотка вигоди
 Позначка «Чистий розмір» для товарів із відповідною опцією на сайті
-Повний пошук за кодом, назвою та розмірами, фільтри за брендом, розділом, товщиною та згорнутий фільтр за потрібним розміром (від/до за довжиною, шириною та площею)
+Пошук за кодом, назвою та розмірами, фільтри за брендом, розділом, товщиною та згорнутий фільтр за потрібним розміром (від/до за довжиною, шириною та площею)
+Відстеження потрібних залишків за розкладом із фоновою перевіркою прайсу та сповіщеннями про знайдені шматки
 Світла і темна теми оформлення (автоматично або вручну) та локальне кешування в браузері
 
 Як користуватися:
@@ -57,6 +58,8 @@ Ukrainian
 | `storage` | permissions | Stores user preferences (cache TTL, theme, page size, concurrency) locally across sessions. |
 | `tabs` | permissions | Opens or focuses the dedicated catalog tab when the toolbar icon is clicked, and temporarily opens a background viyar.ua tab if needed to acquire the city-specific remnants file. |
 | `scripting` | permissions | Runs a minimal, one-time script in the viyar.ua tab to read the user's active city selection and request the remnants Excel export URL using the active browser session. |
+| `alarms` | permissions | Schedules periodic background checks of the remnants price list when the user enables the remnant watchlist. |
+| `notifications` | permissions | Displays desktop notifications when a scheduled background check finds a remnant matching the user's saved watchlist criteria. |
 | `https://viyar.ua/*` | host_permissions | Required to request the city-specific remnants export link and query product photos, prices, and page URLs from viyar.ua. |
 | `https://orders-pdf-bucket.s3.eu-central-1.amazonaws.com/*` | host_permissions | Required to download the remnants .xlsx file hosted on Viyar's official S3 export bucket directly into memory without cluttering the user's Downloads folder. |
 
