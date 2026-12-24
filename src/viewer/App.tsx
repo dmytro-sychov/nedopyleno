@@ -552,6 +552,19 @@ export function App() {
           setSettingsOpen(false);
         }}
       />
+
+      <footer className="app-footer">
+        <span>Недопилено — каталог залишків ВіЯр</span>
+        <span>•</span>
+        <a
+          href="https://github.com/dmytro-sychov/nedopyleno"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="about-link"
+        >
+          GitHub
+        </a>
+      </footer>
     </div>
   );
 }

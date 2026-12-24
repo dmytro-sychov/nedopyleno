@@ -4,6 +4,7 @@
   "short_name": "Недопилено",
   "version": "1.0.0",
   "description": "Каталог залишків плитних матеріалів та стільниць ВіЯр з фото, цінами сайту та фільтрами.",
+  "homepage_url": "https://github.com/dmytro-sychov/nedopyleno",
   "icons": {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",

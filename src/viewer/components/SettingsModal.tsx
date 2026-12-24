@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { Trash2, X } from 'lucide-react';
+import { ExternalLink, Trash2, X } from 'lucide-react';
 import type { ExtensionSettings, ThemePreference } from '../../types/models';
+
+const REPO_URL = 'https://github.com/dmytro-sychov/nedopyleno';
+const ISSUES_URL = 'https://github.com/dmytro-sychov/nedopyleno/issues';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -137,6 +140,23 @@ export function SettingsModal({
               <Trash2 size={14} />
               Очистити весь кеш
             </button>
+          </div>
+        </div>
+
+        <div className="about-box">
+          <div>
+            <strong>Недопилено</strong> • v
+            {typeof chrome !== 'undefined' && chrome.runtime?.getManifest
+              ? chrome.runtime.getManifest().version
+              : '1.0.0'}
+          </div>
+          <div className="about-links">
+            <a href={REPO_URL} target="_blank" rel="noopener noreferrer" className="about-link">
+              GitHub <ExternalLink size={12} />
+            </a>
+            <a href={ISSUES_URL} target="_blank" rel="noopener noreferrer" className="about-link">
+              Повідомити про помилку <ExternalLink size={12} />
+            </a>
           </div>
         </div>
       </div>

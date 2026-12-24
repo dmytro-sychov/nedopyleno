@@ -19,8 +19,9 @@
 Автоматичне завантаження файлу залишків для активного міста з вашої сесії браузера без засмічення папки «Завантаження»
 Підтримка всіх аркушів прайсу та збереження розділів (Залишки ДСП, МДФ, Стільниці, Компакт-плита тощо)
 Групування всіх доступних шматків за кодом товару з точними розмірами, товщиною, штрихкодами та розрахунком ціни за м² або м.п.
-Автоматичне підвантаження фото товарів, актуальної ціни сайту та відсотка вигоди для видимих карток
-Повний пошук за кодом, назвою та розмірами, фільтри за брендом, розділом, товщиною та сортування
+Автоматичне підвантаження фото товарів, перерахунок ціни сайту в одиниці за м² або м.п. та відображення відсотка вигоди
+Позначка «Чистий розмір» для товарів із відповідною опцією на сайті
+Повний пошук за кодом, назвою та розмірами, фільтри за брендом, розділом, товщиною та згорнутий фільтр за потрібним розміром (від/до за довжиною, шириною та площею)
 Світла і темна теми оформлення (автоматично або вручну) та локальне кешування в браузері
 
 Як користуватися:
@@ -73,7 +74,13 @@ Ukrainian
 ## Privacy Policy
 
 **Privacy Policy URL** [REQUIRED]
-Host `PRIVACY.md` on your repository's GitHub Pages or public URL before submitting.
+https://github.com/dmytro-sychov/nedopyleno/blob/main/PRIVACY.md
+
+**Homepage URL** [RECOMMENDED]
+https://github.com/dmytro-sychov/nedopyleno
+
+**Support URL** [RECOMMENDED]
+https://github.com/dmytro-sychov/nedopyleno/issues
 
 ## Distribution
 
@@ -84,4 +91,4 @@ Host `PRIVACY.md` on your repository's GitHub Pages or public URL before submitt
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
-| 1.0.0 | 2026-12-24 | Initial release: auto Excel acquisition, Web Worker parser, product enrichment, Ukrainian Card Grid UI, IndexedDB cache. | Draft |
+| 1.0.0 | 2026-12-24 | Initial release: auto Excel acquisition, Web Worker parser, site enrichment with unit price conversion & "Чистий розмір" badge, collapsible min/max size filter, Ukrainian Card Grid UI, IndexedDB cache. | Draft |
