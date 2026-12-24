@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   DEFAULT_SETTINGS,
   type AcquireRemnantsResponse,
+  type ActiveCityResponse,
   type EnrichedProduct,
   type ExtensionSettings,
   type ProductGroup,
@@ -82,6 +83,7 @@ export function App() {
   const [filters, setFilters] = useState<FilterState>(INITIAL_FILTERS);
   const [page, setPage] = useState(1);
   const [isAcquiring, setIsAcquiring] = useState(false);
+  const [infoBanner, setInfoBanner] = useState<string | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [storageStats, setStorageStats] = useState({
@@ -92,6 +94,12 @@ export function App() {
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const queueRef = useRef<EnrichmentQueue | null>(null);
+  const workbookRef = useRef<WorkbookRecord | null>(null);
+  const isAcquiringRef = useRef(false);
+  const lastCityCheckRef = useRef(0);
+
+  workbookRef.current = workbook;
+  isAcquiringRef.current = isAcquiring;
 
   if (!queueRef.current) {
     queueRef.current = new EnrichmentQueue({
@@ -114,27 +122,6 @@ export function App() {
     }
   }, [settings.theme]);
 
-  // Initial load from storage & IndexedDB
-  useEffect(() => {
-    (async () => {
-      const [loadedSettings, savedWb, savedProducts] = await Promise.all([
-        loadSettings(),
-        getLatestWorkbook(),
-        getAllEnrichedProducts(),
-      ]);
-      setSettings(loadedSettings);
-      setEnrichedMap(savedProducts);
-      if (savedWb) {
-        setWorkbook(savedWb);
-        queueRef.current?.setContext({
-          cityId: savedWb.cityId,
-          cityKey: savedWb.cityKey,
-          concurrency: loadedSettings.enrichmentConcurrency,
-        });
-      }
-    })();
-  }, []);
-
   const refreshStats = useCallback(async () => {
     const stats = await getStorageStats();
     setStorageStats(stats);
@@ -152,6 +139,12 @@ export function App() {
       meta: { source: 'auto' | 'manual'; filename: string; cityId: string; cityKey: string; cityName: string },
     ) => {
       const parsed = await parseInWorker(buffer);
+      const prevCityId = workbookRef.current?.cityId;
+      if (prevCityId && meta.cityId && prevCityId !== meta.cityId) {
+        queueRef.current?.clearAll();
+        await clearEnrichedProducts();
+        setEnrichedMap({});
+      }
       const record: WorkbookRecord = {
         id: 'latest',
         fetchedAt: Date.now(),
@@ -209,8 +202,73 @@ export function App() {
       setErrorBanner(err instanceof Error ? err.message : String(err));
     } finally {
       setIsAcquiring(false);
+      setInfoBanner(null);
     }
   }, [handleParsedBuffer]);
+
+  const checkActiveCityAndSync = useCallback(
+    async (targetWb: WorkbookRecord | null) => {
+      if (!targetWb || targetWb.source === 'manual' || isAcquiringRef.current) return;
+      if (typeof chrome === 'undefined' || !chrome.runtime?.sendMessage) return;
+      const now = Date.now();
+      if (now - lastCityCheckRef.current < 2000) return;
+      lastCityCheckRef.current = now;
+
+      try {
+        const res = (await chrome.runtime.sendMessage({
+          type: 'GET_ACTIVE_CITY',
+        })) as ActiveCityResponse | undefined;
+
+        if (res?.ok && res.cityId && targetWb.cityId && res.cityId !== targetWb.cityId) {
+          setInfoBanner('Виявлено зміну міста на viyar.ua — оновлення прайсу залишків…');
+          await handleAcquireAuto();
+        }
+      } catch {
+        // Non-fatal: ignore transient messaging errors
+      }
+    },
+    [handleAcquireAuto],
+  );
+
+  // Initial load from storage & IndexedDB
+  useEffect(() => {
+    (async () => {
+      const [loadedSettings, savedWb, savedProducts] = await Promise.all([
+        loadSettings(),
+        getLatestWorkbook(),
+        getAllEnrichedProducts(),
+      ]);
+      setSettings(loadedSettings);
+      setEnrichedMap(savedProducts);
+      if (savedWb) {
+        setWorkbook(savedWb);
+        queueRef.current?.setContext({
+          cityId: savedWb.cityId,
+          cityKey: savedWb.cityKey,
+          concurrency: loadedSettings.enrichmentConcurrency,
+        });
+        void checkActiveCityAndSync(savedWb);
+      }
+    })();
+  }, [checkActiveCityAndSync]);
+
+  // Re-check active city when returning to the viewer tab
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void checkActiveCityAndSync(workbookRef.current);
+      }
+    };
+    const onFocus = () => {
+      void checkActiveCityAndSync(workbookRef.current);
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [checkActiveCityAndSync]);
 
   const handleLocalFile = useCallback(
     async (file: File) => {
@@ -427,6 +485,12 @@ export function App() {
         onCycleTheme={handleCycleTheme}
         onOpenSettings={() => setSettingsOpen(true)}
       />
+
+      {infoBanner && (
+        <div className="status-banner" role="status" aria-live="polite">
+          <span>{infoBanner}</span>
+        </div>
+      )}
 
       {errorBanner && (
         <div className="status-banner error" role="alert">

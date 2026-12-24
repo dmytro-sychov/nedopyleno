@@ -1,4 +1,4 @@
-import type { AcquireRemnantsResponse } from '../types/models';
+import type { AcquireRemnantsResponse, ActiveCityResponse } from '../types/models';
 
 const VIYAR_HOME_URL = 'https://viyar.ua/ua/';
 const VIEWER_PATH = 'viewer.html';
@@ -289,9 +289,57 @@ async function acquireViyarRemnantsInPage(): Promise<AcquireRemnantsResponse> {
   };
 }
 
+function readActiveCityInPage(): { cityId: string | null; cityKey: string | null } {
+  const getCookie = (name: string): string | null => {
+    const prefix = `${name}=`;
+    for (const part of document.cookie.split(';')) {
+      const trimmed = part.trim();
+      if (trimmed.startsWith(prefix)) {
+        return decodeURIComponent(trimmed.slice(prefix.length));
+      }
+    }
+    return null;
+  };
+  return {
+    cityId: getCookie('selectedCity'),
+    cityKey: getCookie('filial'),
+  };
+}
+
+async function findBestViyarTab(): Promise<chrome.tabs.Tab | undefined> {
+  const tabs = await chrome.tabs.query({ url: 'https://viyar.ua/*' });
+  if (tabs.length === 0) return undefined;
+  return tabs.slice().sort((a, b) => {
+    if (Boolean(a.active) !== Boolean(b.active)) return a.active ? -1 : 1;
+    return (b.lastAccessed ?? 0) - (a.lastAccessed ?? 0);
+  })[0];
+}
+
+async function handleGetActiveCity(): Promise<ActiveCityResponse> {
+  try {
+    const tab = await findBestViyarTab();
+    if (!tab?.id) {
+      return { ok: true, cityId: null, cityKey: null };
+    }
+    const results = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      world: 'MAIN',
+      func: readActiveCityInPage,
+    });
+    const res = results[0]?.result as { cityId: string | null; cityKey: string | null } | undefined;
+    return {
+      ok: true,
+      cityId: res?.cityId ?? null,
+      cityKey: res?.cityKey ?? null,
+    };
+  } catch {
+    return { ok: false, cityId: null, cityKey: null };
+  }
+}
+
 async function handleAcquireRemnantsMeta(): Promise<AcquireRemnantsResponse> {
-  const existingTabs = await chrome.tabs.query({ url: 'https://viyar.ua/*' });
-  let tabId: number | undefined = existingTabs[0]?.id;
+  const bestTab = await findBestViyarTab();
+  let tabId: number | undefined = bestTab?.id;
   let createdTempTab = false;
 
   try {
@@ -338,6 +386,13 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message?.type === 'ACQUIRE_REMNANTS_META') {
     (async () => {
       const result = await handleAcquireRemnantsMeta();
+      sendResponse(result);
+    })();
+    return true;
+  }
+  if (message?.type === 'GET_ACTIVE_CITY') {
+    (async () => {
+      const result = await handleGetActiveCity();
       sendResponse(result);
     })();
     return true;

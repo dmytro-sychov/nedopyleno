@@ -106,3 +106,9 @@ export interface AcquireRemnantsFailure {
 }
 
 export type AcquireRemnantsResponse = AcquireRemnantsSuccess | AcquireRemnantsFailure;
+
+export interface ActiveCityResponse {
+  ok: boolean;
+  cityId: string | null;
+  cityKey: string | null;
+}
