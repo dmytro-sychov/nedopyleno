@@ -21,6 +21,7 @@ interface WatchlistModalProps {
   isOpen: boolean;
   watches: RemnantWatch[];
   schedule: WatchScheduleConfig;
+  nextAlarmAt: number | null;
   isCheckingNow: boolean;
   lastCheckMessage: string | null;
   onClose: () => void;
@@ -41,6 +42,7 @@ export function WatchlistModal({
   isOpen,
   watches,
   schedule,
+  nextAlarmAt,
   isCheckingNow,
   lastCheckMessage,
   onClose,
@@ -71,8 +73,19 @@ export function WatchlistModal({
     }
   }, [isOpen]);
 
+  const hasCriteria = Boolean(
+    query.trim() ||
+      brand ||
+      parseOptionalNumber(thickness) !== null ||
+      parseOptionalNumber(lengthMm) !== null ||
+      parseOptionalNumber(widthMm) !== null ||
+      parseOptionalNumber(areaSqm) !== null ||
+      parseOptionalNumber(maxPrice) !== null,
+  );
+
   const handleAddWatch = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!hasCriteria) return;
     const watch: RemnantWatch = {
       id:
         typeof crypto.randomUUID === 'function'
@@ -158,9 +171,15 @@ export function WatchlistModal({
               aria-label="Інтервал перевірки"
               value={schedule.intervalMinutes}
               onChange={(e) =>
-                onSaveSchedule({ ...schedule, intervalMinutes: Number(e.target.value) })
+                onSaveSchedule({
+                  ...schedule,
+                  enabled: true,
+                  intervalMinutes: Number(e.target.value),
+                })
               }
             >
+              <option value={5}>Кожні 5 хв</option>
+              <option value={15}>Кожні 15 хв</option>
               <option value={30}>Кожні 30 хв</option>
               <option value={60}>Щогодини</option>
               <option value={180}>Кожні 3 год</option>
@@ -187,6 +206,19 @@ export function WatchlistModal({
               </span>
             ) : (
               <span>Фонову перевірку ще не запускали.</span>
+            )}
+            {schedule.enabled && watches.some((w) => w.enabled) ? (
+              nextAlarmAt ? (
+                <span>
+                  Наступна перевірка: {new Date(nextAlarmAt).toLocaleString('uk-UA')}
+                </span>
+              ) : (
+                <span>Таймер активується…</span>
+              )
+            ) : schedule.enabled ? (
+              <span>Додайте активне правило для запуску розкладу.</span>
+            ) : (
+              <span>Розклад вимкнено.</span>
             )}
             {schedule.lastError && (
               <span style={{ color: 'var(--red-text)' }}>Помилка: {schedule.lastError}</span>
@@ -302,7 +334,16 @@ export function WatchlistModal({
               onChange={(e) => setAreaSqm(e.target.value)}
             />
 
-            <button type="submit" className="btn btn-primary btn-sm">
+            <button
+              type="submit"
+              className="btn btn-primary btn-sm"
+              disabled={!hasCriteria}
+              title={
+                hasCriteria
+                  ? 'Додати правило відстеження'
+                  : 'Вкажіть хоча б один критерій (код/назву, бренд, товщину, розмір або ціну)'
+              }
+            >
               <Plus size={15} />
               Додати
             </button>

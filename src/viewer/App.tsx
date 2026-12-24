@@ -101,6 +101,7 @@ export function App() {
   const [watchlistOpen, setWatchlistOpen] = useState(false);
   const [watches, setWatches] = useState<RemnantWatch[]>([]);
   const [watchSchedule, setWatchSchedule] = useState<WatchScheduleConfig>(DEFAULT_WATCH_SCHEDULE);
+  const [nextAlarmAt, setNextAlarmAt] = useState<number | null>(null);
   const [isCheckingWatches, setIsCheckingWatches] = useState(false);
   const [watchCheckMsg, setWatchCheckMsg] = useState<string | null>(null);
   const [storageStats, setStorageStats] = useState({
@@ -294,6 +295,52 @@ export function App() {
       }
     })();
   }, [checkActiveCityAndSync, applyWatchToFilters]);
+
+  const refreshWatchState = useCallback(async () => {
+    const [latestWatches, latestSchedule] = await Promise.all([
+      loadWatches(),
+      loadWatchSchedule(),
+    ]);
+    setWatches(latestWatches);
+    setWatchSchedule(latestSchedule);
+    if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
+      try {
+        const res = (await chrome.runtime.sendMessage({
+          type: 'GET_WATCH_ALARM_STATE',
+        })) as { ok?: boolean; scheduledTime?: number | null } | undefined;
+        setNextAlarmAt(res?.scheduledTime ?? null);
+      } catch {
+        setNextAlarmAt(null);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (watchlistOpen) {
+      void refreshWatchState();
+    }
+  }, [watchlistOpen, refreshWatchState]);
+
+  // Listen for background watch/schedule storage changes
+  useEffect(() => {
+    if (typeof chrome === 'undefined' || !chrome.storage?.onChanged) return;
+    const onChanged = (
+      changes: Record<string, chrome.storage.StorageChange>,
+      area: string,
+    ) => {
+      if (area !== 'local') return;
+      if (changes.nedopyleno_watch_schedule || changes.nedopyleno_watches) {
+        setWatchCheckMsg(null);
+        void refreshWatchState();
+        void (async () => {
+          const latestWb = await getLatestWorkbook();
+          if (latestWb) setWorkbook(latestWb);
+        })();
+      }
+    };
+    chrome.storage.onChanged.addListener(onChanged);
+    return () => chrome.storage.onChanged.removeListener(onChanged);
+  }, [refreshWatchState]);
 
   // Listen for notification click filter commands from service worker
   useEffect(() => {
@@ -522,20 +569,38 @@ export function App() {
     handleSaveSettings({ ...settings, theme: nextTheme });
   };
 
-  const handleSaveWatches = async (next: RemnantWatch[]) => {
-    setWatches(next);
-    await saveWatches(next);
+  const syncAlarmState = async () => {
     if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
-      void chrome.runtime.sendMessage({ type: 'SYNC_WATCH_ALARM' });
+      try {
+        const res = (await chrome.runtime.sendMessage({
+          type: 'SYNC_WATCH_ALARM',
+        })) as { ok?: boolean; scheduledTime?: number | null } | undefined;
+        setNextAlarmAt(res?.scheduledTime ?? null);
+      } catch {
+        // Ignore transient messaging errors
+      }
     }
   };
 
+  const handleSaveWatches = async (next: RemnantWatch[]) => {
+    setWatchCheckMsg(null);
+    const addedFirstEnabled =
+      watches.length === 0 && next.some((w) => w.enabled) && !watchSchedule.enabled;
+    setWatches(next);
+    await saveWatches(next);
+    if (addedFirstEnabled) {
+      const nextSchedule = { ...watchSchedule, enabled: true };
+      setWatchSchedule(nextSchedule);
+      await saveWatchSchedule(nextSchedule);
+    }
+    await syncAlarmState();
+  };
+
   const handleSaveWatchSchedule = async (next: WatchScheduleConfig) => {
+    setWatchCheckMsg(null);
     setWatchSchedule(next);
     await saveWatchSchedule(next);
-    if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
-      void chrome.runtime.sendMessage({ type: 'SYNC_WATCH_ALARM' });
-    }
+    await syncAlarmState();
   };
 
   const handleRunWatchCheckNow = async () => {
@@ -739,9 +804,13 @@ export function App() {
         isOpen={watchlistOpen}
         watches={watches}
         schedule={watchSchedule}
+        nextAlarmAt={nextAlarmAt}
         isCheckingNow={isCheckingWatches}
         lastCheckMessage={watchCheckMsg}
-        onClose={() => setWatchlistOpen(false)}
+        onClose={() => {
+          setWatchCheckMsg(null);
+          setWatchlistOpen(false);
+        }}
         onSaveWatches={(next) => void handleSaveWatches(next)}
         onSaveSchedule={(next) => void handleSaveWatchSchedule(next)}
         onRunCheckNow={() => void handleRunWatchCheckNow()}

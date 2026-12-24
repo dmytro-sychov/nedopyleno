@@ -396,19 +396,35 @@ async function handleAcquireRemnantsMeta(): Promise<AcquireRemnantsResponse> {
   }
 }
 
-async function syncWatchAlarm(): Promise<void> {
+async function syncWatchAlarm(): Promise<{
+  scheduledTime: number | null;
+  periodInMinutes: number | null;
+}> {
   const [schedule, watches] = await Promise.all([loadWatchSchedule(), loadWatches()]);
   const hasEnabledWatch = watches.some((w) => w.enabled);
 
   if (schedule.enabled && hasEnabledWatch) {
-    const periodInMinutes = Math.max(15, schedule.intervalMinutes || 360);
+    const periodInMinutes = Math.max(1, schedule.intervalMinutes || 360);
+    const existing = await chrome.alarms.get(WATCH_ALARM_NAME);
+    if (existing && existing.periodInMinutes === periodInMinutes) {
+      return {
+        scheduledTime: existing.scheduledTime,
+        periodInMinutes: existing.periodInMinutes ?? periodInMinutes,
+      };
+    }
     await chrome.alarms.create(WATCH_ALARM_NAME, {
       delayInMinutes: periodInMinutes,
       periodInMinutes,
     });
-  } else {
-    await chrome.alarms.clear(WATCH_ALARM_NAME);
+    const created = await chrome.alarms.get(WATCH_ALARM_NAME);
+    return {
+      scheduledTime: created?.scheduledTime ?? Date.now() + periodInMinutes * 60_000,
+      periodInMinutes,
+    };
   }
+
+  await chrome.alarms.clear(WATCH_ALARM_NAME);
+  return { scheduledTime: null, periodInMinutes: null };
 }
 
 async function runWatchCheck(options: { notifyAllMatches?: boolean } = {}): Promise<WatchCheckResult> {
@@ -473,10 +489,11 @@ async function runWatchCheck(options: { notifyAllMatches?: boolean } = {}): Prom
       };
     });
 
+    const latestSchedule = await loadWatchSchedule();
     await Promise.all([
       saveWatches(updatedWatches),
       saveNotifiedKeys(activeKeys),
-      saveWatchSchedule({ ...schedule, lastCheckedAt: checkedAt, lastError: null }),
+      saveWatchSchedule({ ...latestSchedule, lastCheckedAt: checkedAt, lastError: null }),
     ]);
 
     let totalNewMatches = 0;
@@ -508,7 +525,8 @@ async function runWatchCheck(options: { notifyAllMatches?: boolean } = {}): Prom
     return { ok: true, checkedAt, totalNewMatches, matchedWatches };
   } catch (err) {
     const error = err instanceof Error ? err.message : String(err);
-    await saveWatchSchedule({ ...schedule, lastCheckedAt: checkedAt, lastError: error });
+    const latestSchedule = await loadWatchSchedule();
+    await saveWatchSchedule({ ...latestSchedule, lastCheckedAt: checkedAt, lastError: error });
     return { ok: false, checkedAt, totalNewMatches: 0, matchedWatches: [], error };
   }
 }
@@ -571,8 +589,19 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   }
   if (message?.type === 'SYNC_WATCH_ALARM') {
     (async () => {
-      await syncWatchAlarm();
-      sendResponse({ ok: true });
+      const alarmState = await syncWatchAlarm();
+      sendResponse({ ok: true, ...alarmState });
+    })();
+    return true;
+  }
+  if (message?.type === 'GET_WATCH_ALARM_STATE') {
+    (async () => {
+      const alarm = await chrome.alarms.get(WATCH_ALARM_NAME);
+      sendResponse({
+        ok: true,
+        scheduledTime: alarm?.scheduledTime ?? null,
+        periodInMinutes: alarm?.periodInMinutes ?? null,
+      });
     })();
     return true;
   }
